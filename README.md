@@ -6,6 +6,14 @@ Once your windows are where you want them, save the arrangement as a setup ("Cod
 
 SnapSet is a single ~460 KB exe with no installer. It sits in the tray using under 1 MB of RAM and no CPU while idle.
 
+## Download
+
+Get `SnapSet.exe` from the [latest release](https://github.com/heyEnvy/SnapSet/releases/latest) and double-click it. There's nothing to install. Its icon appears in the tray, which may be hidden under the `^` arrow.
+
+The first time you run it, Windows may say "Windows protected your PC", because the exe isn't signed. Click **More info**, then **Run anyway**.
+
+Move the exe somewhere it can stay (a folder in Documents works) before you turn on Start with Windows, since Windows remembers where it was.
+
 ## Using it
 
 Run `snapset.exe` and its icon shows up in the tray. Press **Win+Alt+Z** (you can change it in Settings) or click the icon to open the picker:

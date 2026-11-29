@@ -1,6 +1,6 @@
 [package]
 name = "snapset"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 description = "Pick a layout, click a slot, choose the window. Saves setups you can restore in one click."
 license = "MIT"
