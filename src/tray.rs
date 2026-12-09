@@ -9,7 +9,10 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::binds::{self, Bind, Target};
+use crate::layouts;
 use crate::picker;
+use crate::place;
 use crate::settings::{self, Hotkey};
 use crate::setups::{self, Setup};
 use crate::{startup, wins};
@@ -20,7 +23,14 @@ const WM_RESTORED: u32 = WM_APP + 2;
 /// wParam is the modifiers, lParam the key; 0 for both turns the shortcut off for now.
 /// Returns 1 if the new shortcut works.
 pub const WM_SET_HOTKEY: u32 = WM_APP + 3;
+/// wParam 0 turns the keys of setups and layouts off for now, 1 reloads and turns them on.
+pub const WM_SET_BINDS: u32 = WM_APP + 4;
+/// wParam is the modifiers, lParam the key. Returns 1 if nothing else has that combination.
+pub const WM_PROBE_KEY: u32 = WM_APP + 5;
 const HOTKEY: i32 = 1;
+const PROBE: i32 = 2;
+/// ids of the keys for setups and layouts count up from here
+const BIND_BASE: i32 = 100;
 
 const ID_OPEN: u32 = 1;
 const ID_SETTINGS: u32 = 2;
@@ -31,6 +41,8 @@ static TASKBAR_CREATED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 
 thread_local! {
     static HOTKEY_NOW: std::cell::Cell<Hotkey> = const { std::cell::Cell::new(settings::DEFAULT_HOTKEY) };
+    /// the keys currently registered for setups and layouts, by id offset
+    static BINDS: std::cell::RefCell<Vec<Bind>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 pub fn hotkey() -> Hotkey {
@@ -42,6 +54,48 @@ fn register(hwnd: HWND, (mods, vk): Hotkey) -> bool {
         let _ = UnregisterHotKey(hwnd, HOTKEY);
         mods != 0 && RegisterHotKey(hwnd, HOTKEY, HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT, vk).is_ok()
     }
+}
+
+/// Turns off the keys of setups and layouts, then registers what's saved if `on`.
+fn register_binds(hwnd: HWND, on: bool) {
+    BINDS.with(|b| {
+        let mut b = b.borrow_mut();
+        for i in 0..b.len() {
+            unsafe {
+                let _ = UnregisterHotKey(hwnd, BIND_BASE + i as i32);
+            }
+        }
+        *b = if on { binds::load() } else { Vec::new() };
+        for (i, bind) in b.iter().enumerate() {
+            unsafe {
+                let _ = RegisterHotKey(
+                    hwnd,
+                    BIND_BASE + i as i32,
+                    HOT_KEY_MODIFIERS(bind.key.0) | MOD_NOREPEAT,
+                    bind.key.1,
+                );
+            }
+        }
+    });
+}
+
+/// A key for a setup or layout was pressed.
+fn fire(hwnd: HWND, i: usize) {
+    let Some(target) = BINDS.with(|b| b.borrow().get(i).map(|b| b.target.clone())) else { return };
+    match target {
+        Target::Setup(name) => {
+            if let Some(s) = setups::load().into_iter().find(|s| s.name == name) {
+                restore_in_background(hwnd, s);
+            }
+        }
+        Target::Layout(id) => {
+            let all = layouts::all();
+            if let Some(l) = layouts::find(&all, &id).map(|i| &all[i]) && place::tile(l) == 0 {
+                notify(hwnd, &l.name, "No windows on this screen to arrange.");
+            }
+        }
+    }
+    trim();
 }
 
 pub fn run() {
@@ -108,12 +162,10 @@ pub fn run() {
                 "Another app already uses that shortcut. Pick another one in Settings.",
             );
         }
+        register_binds(hwnd, true);
         trim();
         let mut m = MSG::default();
         while GetMessageW(&mut m, HWND::default(), 0, 0).into() {
-            if picker::pre_translate(&m) {
-                continue;
-            }
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }
@@ -266,6 +318,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 _ => {}
             },
             WM_HOTKEY if wp.0 == HOTKEY as usize => picker::toggle(hwnd),
+            WM_HOTKEY if wp.0 >= BIND_BASE as usize => fire(hwnd, wp.0 - BIND_BASE as usize),
+            WM_SET_BINDS => register_binds(hwnd, wp.0 == 1),
+            WM_PROBE_KEY => {
+                let free = RegisterHotKey(hwnd, PROBE, HOT_KEY_MODIFIERS(wp.0 as u32), lp.0 as u32).is_ok();
+                let _ = UnregisterHotKey(hwnd, PROBE);
+                return LRESULT(free as isize);
+            }
             WM_SET_HOTKEY => {
                 let key = (wp.0 as u32, lp.0 as u32);
                 // on failure nothing stays registered; the picker puts the old one back when it's done

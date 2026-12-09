@@ -21,6 +21,7 @@ const TASK: &str = "SnapSet";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const NO_WINDOW: u32 = 0x0800_0000;
 
+#[derive(Clone, Copy)]
 pub struct State {
     pub startup: bool,
     pub admin: bool,

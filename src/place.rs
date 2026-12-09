@@ -1,4 +1,4 @@
-//! Monitors, the built-in layouts, and moving a window into a slot.
+//! Monitors, slot geometry, and moving a window into a slot.
 
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -8,6 +8,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use crate::layouts::Layout;
 use crate::wins;
 
 #[derive(Clone)]
@@ -71,39 +72,29 @@ pub fn monitor_at_cursor() -> Option<Monitor> {
 /// x, y, width, height as fractions of the work area
 pub type Frac = (f32, f32, f32, f32);
 
-pub struct Layout {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub slots: &'static [Frac],
+/// Whether a window frame's centre is on this monitor's work area.
+pub fn on_monitor(m: &Monitor, f: &RECT) -> bool {
+    let (cx, cy) = ((f.left + f.right) / 2, (f.top + f.bottom) / 2);
+    cx >= m.work.left && cx < m.work.right && cy >= m.work.top && cy < m.work.bottom
 }
 
-const T: f32 = 1.0 / 3.0;
-
-pub const LAYOUTS: &[Layout] = &[
-    Layout { id: "halves", name: "Halves", slots: &[(0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 1.0)] },
-    Layout { id: "thirds", name: "Thirds", slots: &[(0.0, 0.0, T, 1.0), (T, 0.0, T, 1.0), (2.0 * T, 0.0, T, 1.0)] },
-    Layout { id: "wide-left", name: "Big + small", slots: &[(0.0, 0.0, 2.0 * T, 1.0), (2.0 * T, 0.0, T, 1.0)] },
-    Layout {
-        id: "main-stack",
-        name: "Main + stack",
-        slots: &[(0.0, 0.0, 0.5, 1.0), (0.5, 0.0, 0.5, 0.5), (0.5, 0.5, 0.5, 0.5)],
-    },
-    Layout {
-        id: "grid",
-        name: "Grid",
-        slots: &[(0.0, 0.0, 0.5, 0.5), (0.5, 0.0, 0.5, 0.5), (0.0, 0.5, 0.5, 0.5), (0.5, 0.5, 0.5, 0.5)],
-    },
-    Layout {
-        id: "center",
-        name: "Center focus",
-        slots: &[(0.0, 0.0, 0.25, 1.0), (0.25, 0.0, 0.5, 1.0), (0.75, 0.0, 0.25, 1.0)],
-    },
-    Layout { id: "rows", name: "Top + bottom", slots: &[(0.0, 0.0, 1.0, 0.5), (0.0, 0.5, 1.0, 0.5)] },
-    Layout { id: "full", name: "Full screen", slots: &[(0.0, 0.0, 1.0, 1.0)] },
-];
-
-pub fn layout(id: &str) -> Option<usize> {
-    LAYOUTS.iter().position(|l| l.id == id)
+/// Moves the topmost windows on the screen under the cursor into the slots of `layout`,
+/// keeping their left-to-right order. Returns how many moved.
+pub fn tile(layout: &Layout) -> usize {
+    let Some(m) = monitor_at_cursor() else { return 0 };
+    let mut picked: Vec<(HWND, RECT)> = wins::list()
+        .into_iter()
+        .filter(|w| !w.minimized && !w.locked)
+        .map(|w| (w.hwnd, wins::frame(w.hwnd)))
+        .filter(|(_, f)| on_monitor(&m, f))
+        .take(layout.slots.len())
+        .collect();
+    picked.sort_by_key(|(_, f)| (f.left, f.top));
+    picked
+        .iter()
+        .zip(&layout.slots)
+        .filter(|((h, _), f)| place(*h, m.handle, slot_rect(m.work, **f)).is_ok())
+        .count()
 }
 
 /// Pixel rect of a slot. Neighbouring slots share their edges exactly.

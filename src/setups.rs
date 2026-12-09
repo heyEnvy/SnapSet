@@ -14,7 +14,8 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR};
 
-use crate::place::{self, LAYOUTS, Monitor};
+use crate::layouts::{self, Layout};
+use crate::place::{self, Monitor};
 use crate::wins::{self, Win};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -104,16 +105,16 @@ pub fn parse(text: &str) -> Vec<Setup> {
 }
 
 /// What sits in each slot right now: for every monitor, the topmost window whose frame
-/// matches the slot. `layouts` maps monitor device to the chosen layout index.
-pub fn capture(mons: &[Monitor], layouts: &HashMap<String, usize>, list: &[Win]) -> Vec<Slot> {
+/// matches the slot. `chosen` maps monitor device to an index into `layouts`.
+pub fn capture(mons: &[Monitor], layouts: &[Layout], chosen: &HashMap<String, usize>, list: &[Win]) -> Vec<Slot> {
     let mut out = Vec::new();
     for m in mons {
-        let Some(&li) = layouts.get(&m.device) else { continue };
-        for (i, w) in occupants(m, li, list).into_iter().enumerate() {
+        let Some(&li) = chosen.get(&m.device) else { continue };
+        for (i, w) in occupants(m, &layouts[li], list).into_iter().enumerate() {
             if let Some(w) = w {
                 out.push(Slot {
                     monitor: m.device.clone(),
-                    layout: LAYOUTS[li].id.to_string(),
+                    layout: layouts[li].id.clone(),
                     slot: i,
                     exe: w.exe.clone(),
                     class: w.class.clone(),
@@ -125,11 +126,11 @@ pub fn capture(mons: &[Monitor], layouts: &HashMap<String, usize>, list: &[Win])
     out
 }
 
-/// The window in each slot of layout `li` on monitor `m`, if any.
-pub fn occupants<'a>(m: &Monitor, li: usize, list: &'a [Win]) -> Vec<Option<&'a Win>> {
+/// The window in each slot of `layout` on monitor `m`, if any.
+pub fn occupants<'a>(m: &Monitor, layout: &Layout, list: &'a [Win]) -> Vec<Option<&'a Win>> {
     let tol = place::tolerance(m.dpi);
     let mut used: Vec<HWND> = Vec::new();
-    LAYOUTS[li]
+    layout
         .slots
         .iter()
         .map(|&f| {
@@ -185,13 +186,14 @@ pub struct RestoreReport {
 /// Blocks while launched apps start, so call it off the UI thread.
 pub fn restore(setup: &Setup) -> RestoreReport {
     let mons = place::monitors();
+    let layouts = layouts::all();
     let list = wins::list();
     let picked = match_windows(&setup.slots, &list);
     let mut report = RestoreReport { placed: 0, launched: 0, problems: Vec::new() };
     let mut waiting: Vec<&Slot> = Vec::new();
     for (s, h) in setup.slots.iter().zip(&picked) {
         match h {
-            Some(h) => put(*h, s, &mons, &list, &mut report),
+            Some(h) => put(*h, s, &mons, &layouts, &list, &mut report),
             None => waiting.push(s),
         }
     }
@@ -241,7 +243,7 @@ pub fn restore(setup: &Setup) -> RestoreReport {
                     // a new window often moves itself right after it appears
                     sleep(Duration::from_millis(400));
                     seen.push(h);
-                    put(h, s, &mons, &now, &mut report);
+                    put(h, s, &mons, &layouts, &now, &mut report);
                 }
                 None => left.push(s),
             }
@@ -254,9 +256,12 @@ pub fn restore(setup: &Setup) -> RestoreReport {
     report
 }
 
-fn put(h: HWND, s: &Slot, mons: &[Monitor], list: &[Win], report: &mut RestoreReport) {
-    let Some(li) = place::layout(&s.layout) else { return };
-    let Some(f) = LAYOUTS[li].slots.get(s.slot) else { return };
+fn put(h: HWND, s: &Slot, mons: &[Monitor], layouts: &[Layout], list: &[Win], report: &mut RestoreReport) {
+    let Some(layout) = layouts::find(layouts, &s.layout).map(|li| &layouts[li]) else {
+        report.problems.push(format!("{}: the layout \"{}\" no longer exists", app_name(&s.exe), s.layout));
+        return;
+    };
+    let Some(f) = layout.slots.get(s.slot) else { return };
     let Some(m) = mons.iter().find(|m| m.device == s.monitor).or_else(|| mons.iter().find(|m| m.primary)) else {
         return;
     };

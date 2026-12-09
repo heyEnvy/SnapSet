@@ -76,12 +76,12 @@ fn exe_icon(exe: &str) -> HICON {
 }
 
 /// 32-bit DIB section, top-down. Returns the bitmap and its pixels.
-fn dib(size: i32) -> (HBITMAP, *mut u32) {
+pub fn dib(w: i32, h: i32) -> (HBITMAP, *mut u32) {
     let bmi = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: size,
-            biHeight: -size,
+            biWidth: w,
+            biHeight: -h,
             biPlanes: 1,
             biBitCount: 32,
             biCompression: BI_RGB.0,
@@ -95,44 +95,9 @@ fn dib(size: i32) -> (HBITMAP, *mut u32) {
     (bmp, bits as *mut u32)
 }
 
-/// Premultiplied ARGB bitmap of an icon, for menu items. Drawing it once on black and
-/// once on white gives the alpha for any icon, with or without its own alpha channel.
-pub fn menu_bitmap(icon: HICON, size: i32) -> HBITMAP {
-    if icon.is_invalid() {
-        return HBITMAP::default();
-    }
-    unsafe {
-        let dc = CreateCompatibleDC(HDC::default());
-        let (black, pb) = dib(size);
-        let (white, pw) = dib(size);
-        if black.is_invalid() || white.is_invalid() {
-            let _ = DeleteDC(dc);
-            return HBITMAP::default();
-        }
-        let n = (size * size) as usize;
-        let pb = std::slice::from_raw_parts_mut(pb, n);
-        let pw = std::slice::from_raw_parts_mut(pw, n);
-        pw.fill(0x00FF_FFFF);
-        for bmp in [black, white] {
-            let old = SelectObject(dc, bmp);
-            let _ = DrawIconEx(dc, 0, 0, icon, size, size, 0, HBRUSH::default(), DI_NORMAL);
-            SelectObject(dc, old);
-        }
-        let _ = GdiFlush();
-        for (b, w) in pb.iter_mut().zip(pw.iter()) {
-            let (bg, wg) = ((*b >> 8) & 0xFF, (*w >> 8) & 0xFF);
-            let alpha = 255 - (wg.saturating_sub(bg)).min(255);
-            *b = (alpha << 24) | (*b & 0x00FF_FFFF);
-        }
-        let _ = DeleteObject(white);
-        let _ = DeleteDC(dc);
-        black
-    }
-}
-
 /// The app icon: a big tile and two small ones, like the "Main + stack" layout.
 pub fn app_icon(size: i32) -> HICON {
-    let (color, px) = dib(size);
+    let (color, px) = dib(size, size);
     if color.is_invalid() {
         return HICON::default();
     }

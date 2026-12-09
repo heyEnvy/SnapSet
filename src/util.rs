@@ -81,3 +81,20 @@ pub fn reg_delete_value(sub: &str, name: &str) {
         }
     }
 }
+
+/// Turns this process's menus dark, like Desktop+. Uses the uxtheme entries Windows 10 and 11 keep at ordinals 135 and 136; if they are missing, the menus stay light.
+pub fn dark_menus() {
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+    use windows::core::{PCSTR, w};
+    unsafe {
+        let Ok(ux) = LoadLibraryW(w!("uxtheme.dll")) else { return };
+        if let Some(set) = GetProcAddress(ux, PCSTR(135 as *const u8)) {
+            let set: extern "system" fn(i32) -> i32 = std::mem::transmute(set);
+            set(2); // ForceDark
+        }
+        if let Some(flush) = GetProcAddress(ux, PCSTR(136 as *const u8)) {
+            let flush: extern "system" fn() = std::mem::transmute(flush);
+            flush();
+        }
+    }
+}

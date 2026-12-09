@@ -2,7 +2,7 @@
 name = "snapset"
 version = "1.0.0"
 edition = "2024"
-description = "Pick a layout, click a slot, choose the window. Saves setups you can restore in one click."
+description = "Pick a layout and a slot, type a window name, press Enter. Saves layouts and setups you can restore in one key."
 license = "MIT"
 
 [dependencies]

@@ -1,6 +1,9 @@
 #![windows_subsystem = "windows"]
 
+mod binds;
 mod icons;
+mod layouts;
+mod model;
 mod picker;
 mod place;
 mod settings;
@@ -13,6 +16,7 @@ mod wins;
 use windows::Win32::Foundation::HWND;
 
 fn main() {
+    util::dark_menus();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
@@ -39,7 +43,7 @@ fn main() {
             }
         }
         ["--layouts"] => {
-            for l in place::LAYOUTS {
+            for l in layouts::all() {
                 println!("{}\t{}\t{} slots", l.id, l.name, l.slots.len());
             }
         }
@@ -92,8 +96,8 @@ fn place_cmd(hwnd: &str, mon: &str, layout: &str, slot: &str) {
     };
     let mons = place::monitors();
     let m = mon.parse::<usize>().ok().and_then(|i| mons.get(i.wrapping_sub(1)));
-    let f =
-        place::layout(layout).and_then(|li| slot.parse::<usize>().ok().and_then(|s| place::LAYOUTS[li].slots.get(s)));
+    let all = layouts::all();
+    let f = layouts::find(&all, layout).and_then(|li| slot.parse::<usize>().ok().and_then(|s| all[li].slots.get(s)));
     let (Some(h), Some(m), Some(f)) = (h, m, f) else {
         return println!("bad arguments");
     };
